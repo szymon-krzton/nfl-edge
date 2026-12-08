@@ -1,1 +1,1 @@
-{"zones": {"mid:middle": {"targets": 1, "rec": 1.0, "yds": 19.0, "td": 0.0, "epa": 1.21}}}
+{"zones": {"short:left": {"targets": 1, "rec": 0.0, "yds": 0.0, "td": 0.0, "epa": -1.32}, "mid:middle": {"targets": 1, "rec": 1.0, "yds": 19.0, "td": 0.0, "epa": 1.21}}}
