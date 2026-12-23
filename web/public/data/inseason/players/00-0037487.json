@@ -1,1 +1,1 @@
-{"zones": {"mid:middle": {"targets": 1, "rec": 1.0, "yds": 18.0, "td": 0.0, "epa": 1.96}, "behind:middle": {"targets": 1, "rec": 1.0, "yds": 5.0, "td": 0.0, "epa": 0.08}, "short:middle": {"targets": 1, "rec": 1.0, "yds": 8.0, "td": 0.0, "epa": 0.52}}}
+{"zones": {"behind:middle": {"targets": 1, "rec": 1.0, "yds": 5.0, "td": 0.0, "epa": 0.08}, "mid:middle": {"targets": 1, "rec": 1.0, "yds": 18.0, "td": 0.0, "epa": 1.96}, "short:middle": {"targets": 1, "rec": 1.0, "yds": 8.0, "td": 0.0, "epa": 0.52}}}
