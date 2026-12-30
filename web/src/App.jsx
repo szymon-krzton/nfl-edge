@@ -598,29 +598,55 @@ function matesOf(p,usage,depth){
   return [...m.values()].filter(x=>!String(x.id).startsWith("espn_")).sort((a,b)=>POS.indexOf(a.pos)-POS.indexOf(b.pos)||a.name.localeCompare(b.name));
 }
 
+/** Rozbija hash adresu (#/gracz/<id>, #/mecz/<id>, #/alignment/<id>, #/value) na {name, id}; pusty hash to ekran główny. */
+const parseRoute=h=>{const [name="",id=""]=(h||"").replace(/^#\/?/,"").split("/").map(s=>{try{return decodeURIComponent(s)}catch{return s}});return {name,id}};
+/** Przechodzi pod podany adres (zmiana hasha tworzy wpis w historii przeglądarki, więc działa przycisk Wstecz). */
+const nav=to=>{window.location.hash=to};
+
+/** Szuka zawodnika po id w depth chartach wszystkich drużyn; zwraca {x, team, pos} albo null. */
+function findInDepth(depth,id){
+  for(const [team,d] of Object.entries(depth||{}))for(const pos of POS){const x=(d[pos]||[]).find(y=>y.player_id===id);if(x)return {x,team,pos}}
+  return null;
+}
+
 /**
- * Główny komponent: ładuje dane, trzyma wybór meczu i zawodnika i przełącza widoki: ekran główny (wybór meczu
- * i depth charty), karta zawodnika (dwie kolumny bloków) oraz podstrona meczu z alignmentem.
+ * Główny komponent: ładuje dane i wybiera widok z adresu (hash): ekran główny (#/ i #/mecz/<id>: wybór meczu i depth charty),
+ * karta zawodnika (#/gracz/<id>, dwie kolumny bloków), podstrona meczu z alignmentem (#/alignment/<id>) i ranking value (#/value).
+ * Każdy widok ma własny adres, więc działa przycisk Wstecz, zakładki i udostępnianie linków.
  */
 export default function App(){
   /**
    * Stan aplikacji: terminarz, depth charty, wybrany mecz i zawodnik, logi, dane obrony, krycia, strefy,
    * kursy, red zone, Gridiris i bieżący widok.
    */
-  const [games,setGames]=useState(null),[depth,setDepth]=useState({}),[g,setG]=useState(null),[p,setP]=useState(null),[log,setLog]=useState([]),
-    [def,setDef]=useState(null),[cov,setCov]=useState(null),[pc,setPc]=useState(null),[usage,setUsage]=useState(null),[odds,setOdds]=useState(null),[hist,setHist]=useState(null),[ins,setIns]=useState(null),[pz,setPz]=useState(null),[rz,setRz]=useState(null),[gd,setGd]=useState(null),[gp,setGp]=useState(null),[gt,setGt]=useState(null),[gdf,setGdf]=useState(null),[vl,setVl]=useState(null),[view,setView]=useState("");
+  const [games,setGames]=useState(null),[depth,setDepth]=useState({}),[log,setLog]=useState([]),
+    [def,setDef]=useState(null),[cov,setCov]=useState(null),[pc,setPc]=useState(null),[usage,setUsage]=useState(null),[odds,setOdds]=useState(null),[hist,setHist]=useState(null),[ins,setIns]=useState(null),[pz,setPz]=useState(null),[rz,setRz]=useState(null),[gd,setGd]=useState(null),[gp,setGp]=useState(null),[gt,setGt]=useState(null),[gdf,setGdf]=useState(null),[vl,setVl]=useState(null),[plist,setPlist]=useState(null),[route,setRoute]=useState(()=>parseRoute(window.location.hash));
   /**
    * Jednorazowe wczytanie wspólnych plików danych (terminarz, depth charty, usage, krycia, kursy, historia
    * linii, red zone, Gridiris).
    */
-  useEffect(()=>{get("/data/schedule.json").then(s=>{setGames(s);setG(s[0]||null)}).catch(()=>setGames([]));
+  useEffect(()=>{get("/data/schedule.json").then(setGames).catch(()=>setGames([]));get("/data/players.json").then(setPlist).catch(()=>setPlist([]));
     get("/data/depth.json").then(setDepth).catch(()=>{});get("/data/usage.json").then(setUsage).catch(()=>{});
     get("/data/coverage/defense.json").then(setCov).catch(()=>{});get("/data/inseason/defense.json").then(setIns).catch(()=>{});get("/data/redzone.json").then(setRz).catch(()=>{});get("/data/gridiris/defense.json").then(setGd).catch(()=>{});get("/data/gridiris/teams.json").then(setGt).catch(()=>{});get("/data/gridiris/defenders.json").then(setGdf).catch(()=>{});get("/data/value.json").then(setVl).catch(()=>{});get("/data/odds.json").then(setOdds).catch(()=>{});get("/data/odds_history.json").then(setHist).catch(()=>{})},[]);
-  /** Rywal zawodnika w wybranym meczu; pusty, gdy jego drużyna w nim nie gra. */
+    /** Adres (hash) jest źródłem prawdy o widoku: #/ (ekran główny), #/mecz/<id>, #/gracz/<id>, #/alignment/<id>, #/value. */
+  useEffect(()=>{const f=()=>{setRoute(parseRoute(window.location.hash));window.scrollTo(0,0)};window.addEventListener("hashchange",f);return()=>window.removeEventListener("hashchange",f)},[]);
+  const pid=route.name==="gracz"?route.id:"";
+  /** Zawodnik z adresu: nazwisko, pozycja i drużyna z players.json (a gdy brak, z depth chartu), status kontuzji z depth chartu. */
+  const p=useMemo(()=>{if(!pid)return null;
+    const base=(plist||[]).find(x=>x.player_id===pid),dd=findInDepth(depth,pid);
+    const src=base?{name:base.name,pos:base.pos,team:base.team}:dd?{name:dd.x.name,pos:dd.pos,team:dd.team}:null;
+    return src?{player_id:pid,...src,status:dd?.x.status||"",injury:dd?.x.injury||""}:null},[pid,plist,depth]);
+  const pkey=p?.player_id;
+  /** Mecz widoku: dla karty zawodnika mecz jego drużyny, dla #/mecz i #/alignment mecz z adresu (na ekranie głównym domyślnie najbliższy). */
+  const g=!games?null:route.name==="gracz"?(p&&games.find(m=>m.home_team===p.team||m.away_team===p.team))||null
+    :route.name==="alignment"?games.find(m=>m.game_id===route.id)||null:(route.name==="mecz"&&games.find(m=>m.game_id===route.id))||games[0]||null;
+  /** Tytuł karty przeglądarki zależny od widoku. */
+  useEffect(()=>{document.title=p?`${p.name} · NFL Edge`:route.name==="alignment"&&g?`Alignment ${g.away_team} @ ${g.home_team} · NFL Edge`:route.name==="value"?"Ranking value · NFL Edge":"NFL Edge"},[p,route.name,g]);
+/** Rywal zawodnika w wybranym meczu; pusty, gdy jego drużyna w nim nie gra. */
   const opp=p&&g?(p.team===g.home_team?g.away_team:p.team===g.away_team?g.home_team:""):"";
   /** Po wyborze zawodnika wczytuje jego log meczów, krycia FTN, strefy i dane Gridiris. */
   useEffect(()=>{setLog([]);setPc(null);setPz(null);setGp(null);if(!p)return;
-    get(`/data/logs/${p.player_id}.json`).then(setLog).catch(()=>{});get(`/data/coverage/players/${p.player_id}.json`).then(setPc).catch(()=>{});get(`/data/inseason/players/${p.player_id}.json`).then(setPz).catch(()=>{});get(`/data/gridiris/players/${p.player_id}.json`).then(setGp).catch(()=>{})},[p]);
+    get(`/data/logs/${p.player_id}.json`).then(setLog).catch(()=>{});get(`/data/coverage/players/${p.player_id}.json`).then(setPc).catch(()=>{});get(`/data/inseason/players/${p.player_id}.json`).then(setPz).catch(()=>{});get(`/data/gridiris/players/${p.player_id}.json`).then(setGp).catch(()=>{})},[pkey]);
   /** Wczytuje dane obrony rywala (ostatnie mecze) po zmianie rywala. */
   useEffect(()=>{if(opp)get(`/data/defense/${opp}.json`).then(setDef).catch(()=>setDef(null));else setDef(null)},[opp]);
   /**
@@ -630,27 +656,28 @@ export default function App(){
   const rank=r=>{if(r.depth_rank)return `${r.position}${r.depth_rank}`;
     for(const t of [r.team,...Object.keys(depth)]){const l=depth[t]?.[r.position]||[],i=l.findIndex(x=>x.player_id===r.player_id);
       if(i>=0)return `${r.position}${i+1}`}return "–"};
-  /** Otwiera kartę zawodnika, ustawia mecz jego drużyny i przewija stronę na górę. */
-  const pick=(x,team,l)=>{setP({player_id:x.player_id,name:x.name,pos:x.pos,team,status:l.s,injury:l.inj});
-    const gm=(games||[]).find(m=>m.home_team===team||m.away_team===team);if(gm)setG(gm);setView("");window.scrollTo(0,0)};
+  /** Otwiera kartę zawodnika jako podstronę (#/gracz/<id>); dodatkowe argumenty wywołań (drużyna, status) są ignorowane, bo karta czyta je z danych. */
+  const pick=x=>nav(`#/gracz/${encodeURIComponent(x.player_id)}`);
   /** Karta depth chartu drużyny z klikalnymi zawodnikami, rangami i statusami. */
   const Depth=({team})=><section className="card"><h2>{team} <small>depth chart</small></h2>{POS.map(pos=><div key={pos} style={{marginBottom:8}}><span className="mu">{pos}</span>
     <div className="chips">{(depth[team]?.[pos]||[]).map((x,i)=><button key={x.player_id} className="chip" onClick={()=>pick({...x,pos},team,{s:x.status,inj:x.injury})}>
       <span className="mu">{pos}{i+1}</span> {x.name}<Badge s={x.status} inj={x.injury}/>{x.usage!=null&&<span className="mu"> {x.usage}</span>}</button>)}</div></div>)}</section>;
-  if(!games)return <main><p className="mu">Ładowanie…</p></main>;
+  if(!games||(pid&&!plist&&!findInDepth(depth,pid)))return <main><p className="mu">Ładowanie…</p></main>;
   /** Stopka ze źródłami danych, licencją i uwagą o ryzyku. */
   const footer=<footer className="mu" style={{marginTop:32,paddingTop:12,borderTop:"1px solid var(--ln)",fontSize:12}}>
     Źródła danych: statystyki, terminarze i składy – nflverse; dane o rodzajach krycia (coverage) i ścieżkach – FTN Data via nflverse, na licencji{" "}
     <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer" style={{color:"var(--ac)"}}>CC BY-SA 4.0</a>; alignment, ścieżki i krycie (est.) z bieżącego sezonu – Gridiris (dane NFL Next Gen Stats); depth charty i statusy kontuzji – ESPN.
     Kursy: Superbet (PL) via OddsPapi; mogą różnić się od aktualnych na stronie bukmachera. Aplikacja ma charakter informacyjny i nie gwarantuje wyników zakładów. Hazard wiąże się z ryzykiem, 18+.</footer>;
-  if(view==="value")return <main style={{maxWidth:"none"}}><ValuePage vl={vl} games={games} onBack={()=>setView("")} pick={pick}/>{footer}</main>;
-  if(view==="matchup"&&g)return <main style={{maxWidth:"none"}}><MatchupPage g={g} gd={gd} gt={gt} gdf={gdf} onBack={()=>setView("")} pick={pick}/>{footer}</main>;
-  if(p&&g)return <main style={{maxWidth:"none"}}>
-    <button className="back" onClick={()=>setP(null)}>← Wróć do meczu {g.away_team} @ {g.home_team}</button>
+  const msg=t=><main><button className="back" onClick={()=>nav("#/")}>← Wróć</button><p className="mu">{t}</p></main>;
+  if(route.name==="value")return <main style={{maxWidth:"none"}}><ValuePage vl={vl} games={games} onBack={()=>nav("#/")} pick={pick}/>{footer}</main>;
+  if(route.name==="alignment")return g?<main style={{maxWidth:"none"}}><MatchupPage g={g} gd={gd} gt={gt} gdf={gdf} onBack={()=>nav(`#/mecz/${g.game_id}`)} pick={pick}/>{footer}</main>:msg("Tego meczu nie ma już w terminarzu (aplikacja obejmuje mecze z najbliższych dni).");
+  if(route.name==="gracz"&&!(p&&g))return msg(p?"Drużyna tego zawodnika nie gra w najbliższych dniach, więc nie ma dla niej meczu do analizy.":"Nie znaleziono zawodnika o tym adresie.");
+  if(route.name==="gracz")return <main style={{maxWidth:"none"}}>
+    <button className="back" onClick={()=>nav(`#/mecz/${g.game_id}`)}>← Wróć do meczu {g.away_team} @ {g.home_team}</button>
     <h1>{p.name}<Badge s={p.status} inj={p.injury}/></h1>
     <div className="mu">{p.pos} · {p.team} vs {opp||"–"} · {D(g.gameday,2)}</div>
     <GameOdds gl={odds?.games?.[g.game_id]} gh={hist?.[g.game_id]?.game} full={hist?.[g.game_id]?.full}/>
-    <div className="chips"><button className="chip" onClick={()=>setView("matchup")}>Alignment →</button></div>
+    <div className="chips"><button className="chip" onClick={()=>nav(`#/alignment/${g.game_id}`)}>Alignment →</button></div>
     <div className="cols">
       <div className="col">
         <div style={{order:1}}><ChartBlock key={p.player_id} p={p} log={log} g={g} opp={opp} odds={odds} hist={hist} mates={matesOf(p,usage,depth)}/></div>
@@ -669,7 +696,7 @@ export default function App(){
     {footer}</main>;
   return <main><h1>NFL Edge</h1><p className="mu">Wybierz mecz, a potem zawodnika z depth chartu.</p>
     {!games.length&&<p className="mu">Brak nadchodzących meczów w terminarzu.</p>}
-    <div className="chips">{games.map(x=><button key={x.game_id} className="chip" aria-pressed={g?.game_id===x.game_id} onClick={()=>setG(x)}>{x.away_team} @ {x.home_team} <span className="mu">{D(x.gameday,2)}</span></button>)}</div>
-    <div className="chips">{g&&<button className="chip" onClick={()=>setView("matchup")}>Alignment →</button>}<button className="chip" onClick={()=>setView("value")}>Ranking value →</button></div>
+    <div className="chips">{games.map(x=><button key={x.game_id} className="chip" aria-pressed={g?.game_id===x.game_id} onClick={()=>nav(`#/mecz/${x.game_id}`)}>{x.away_team} @ {x.home_team} <span className="mu">{D(x.gameday,2)}</span></button>)}</div>
+    <div className="chips">{g&&<button className="chip" onClick={()=>nav(`#/alignment/${g.game_id}`)}>Alignment →</button>}<button className="chip" onClick={()=>nav("#/value")}>Ranking value →</button></div>
     {g&&<div className="grid"><Depth team={g.away_team}/><Depth team={g.home_team}/></div>}{footer}</main>;
 }
