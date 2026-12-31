@@ -1,7 +1,4 @@
-
 const KPRIOR = 6;
-
-console.log("NEW VALUE.JS LOADED");
 
 export function valueOf(pr, win = 10, minN = 5, force) {
     const values = Array.isArray(pr.v) ? pr.v : [];

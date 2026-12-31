@@ -1,0 +1,1 @@
+export const POS = ["QB", "RB", "WR", "TE"];
